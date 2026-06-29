@@ -2,6 +2,8 @@
 
 A ROS 2 workspace for 3D SLAM using RTABMap with a 6-wheel differential drive robot equipped with Intel RealSense D455 camera.
 
+
+!!! Nav2 stack workspace is under nav2_ws_ddmobile kindly refer for config files and setup !!!
 ---
 
 ## Overview
