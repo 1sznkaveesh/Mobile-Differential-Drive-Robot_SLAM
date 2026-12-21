@@ -194,7 +194,7 @@ def generate_launch_description():
     # Topic remappings
     rtabmap_remappings = [
         ("rgb/image", "/camera/color/image_raw"),
-        ("rgb/camera_info", "/camera/color/camera_info"),  # 🔥 THIS WAS MISSING
+        ("rgb/camera_info", "/camera/color/camera_info"),
         ("depth/image", "/camera/depth/image_rect_raw"),
         ("odom", "/odom"),
     ]

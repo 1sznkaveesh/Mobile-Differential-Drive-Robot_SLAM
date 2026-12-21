@@ -66,7 +66,7 @@ def generate_launch_description():
 
     # ================= RTABMAP PARAMETERS =================
     rtabmap_params = [{
-        "frame_id": "body_link",      # 🔥 FIXED: Matched to body_link
+        "frame_id": "body_link",      # must match the robot base frame
         "use_sim_time": True,
         "RGBD/OptimizeMaxError": "0.1", 
         "Rtabmap/DetectionRate": "2.0", # Increase this if your PC can handle it
