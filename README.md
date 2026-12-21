@@ -66,7 +66,7 @@ docs/                                    screenshots and the TF tree (tf_tree.pd
 
 ## Setup
 
-Tested on Ubuntu 22.04 with ROS 2 Humble and Gazebo Classic 11.
+Built for ROS 2 Humble (Ubuntu 22.04) with Gazebo Classic 11.
 
 ```bash
 sudo apt install ros-humble-desktop ros-humble-rtabmap-ros ros-humble-navigation2 \
