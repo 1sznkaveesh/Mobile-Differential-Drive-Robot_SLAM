@@ -1,220 +1,144 @@
-# Mobile Differential Drive Robot - SLAM Project
+# Visual SLAM and Autonomous Navigation for a Six-Wheeled Differential-Drive Robot
 
-A ROS 2 workspace for 3D SLAM using RTABMap with a 6-wheel differential drive robot equipped with Intel RealSense D455 camera.
+A ROS 2 Humble project, built and tested in Gazebo. A custom six-wheeled differential-drive
+robot builds a map of a maze using **RTAB-Map RGB-D SLAM**, with no LiDAR: an RGB-D camera
+(a simulated Intel RealSense D455) plus wheel odometry. It then navigates to goals in that
+map with **Nav2**.
 
+Write-up: <https://1sznkaveesh.github.io/projects/slam.html>
 
-!!! Nav2 stack workspace is under nav2_ws_ddmobile kindly refer for config files and setup !!!
----
+<p align="center">
+  <img src="docs/rtabmap-map.png" alt="RTAB-Map view: camera image with tracked features, 3D point-cloud map and occupancy grid" width="780">
+  <br><em>RTAB-Map while mapping: tracked image features (left) and the reconstructed map (right).</em>
+</p>
 
-## Overview
+<p align="center">
+  <img src="docs/nav2-costmap.jpg" alt="RViz: inflated costmap built from the camera, with the robot following a planned path" width="780">
+  <br><em>Nav2: the inflated costmap built from depth data, and the planned path to a goal.</em>
+</p>
 
-This project implements **RGB-D SLAM** (Simultaneous Localization and Mapping) using RTABMap on a custom differential drive robot. The robot can build 3D maps of indoor environments and localize itself within those maps.
+## Pipeline
 
----
-
-## Robot Specifications
-
-### Hardware
-- **Type**: 6-wheel differential drive robot
-- **Camera**: Intel RealSense D455 (RGBD)
-- **Sensors**: Wheel odometry, depth camera
-
-### Software Stack
-- **ROS 2**: Humble Hawksbill
-- **SLAM**: RTABMap 0.22.1
-- **Simulation**: Gazebo 11
-- **Visualization**: RViz2, RTABMap Viz
-
----
-
-## Quick Start
-
-### Prerequisites
-
-```bash
-# ROS 2 Humble
-sudo apt install ros-humble-desktop
-
-# RTABMap
-sudo apt install ros-humble-rtabmap-ros
-
-# Gazebo
-sudo apt install gazebo libgazebo-dev
-
-# TurtleBot3 Gazebo ( for worlds )
-sudo apt install ros-humble-turtlebot3-gazebo
-
-# Additional dependencies
-sudo apt install ros-humble-robot-state-publisher
-sudo apt install ros-humble-xacro
+```
+ Gazebo (TurtleBot3 DQN stage-4 maze)
+   ├─ diff-drive plugin ─────────▶ /odom  (wheel odometry, odom → body_link)
+   └─ RGB-D camera (1280×720, 30 Hz) ─▶ colour image, depth image, point cloud
+                     │
+                     ▼
+       RTAB-Map  (visual features + wheel odometry, 3-DoF graph SLAM)
+         ├─ loop closure and graph optimization  ─▶ map → odom TF
+         └─ occupancy grid from depth             ─▶ /map
+                     │
+                     ▼
+       Nav2  (global costmap from /map, local voxel costmap from the depth point cloud)
+         NavFn planner → Regulated Pure Pursuit controller → /cmd_vel
 ```
 
-### Installation
+## Repository layout
 
-1. **Clone the repository**
-```bash
-git clone <repo-url>
-cd ws_ddmobile
+The repository holds **two ROS 2 workspaces** that contain the same package,
+`mobile_dd_robot`, at two stages of the project. Build one or the other, not both in the
+same shell.
+
+| Workspace | What it contains | Use it for |
+|---|---|---|
+| repository root (`src/`) | Robot model, Gazebo world, RTAB-Map **SLAM** and **localization** launch files with a detailed RTAB-Map configuration | Mapping and localization only |
+| `nav2_ws_ddmobile/` | The same robot plus a **Nav2** configuration, a custom behaviour tree, a Nav2 launch file and RViz view | Mapping and autonomous navigation |
+
+```
+src/mobile_dd_robot/                     (nav2_ws_ddmobile/src/mobile_dd_robot/ has the same layout, plus Nav2 files)
+├── launch/
+│   ├── rtabmap_slam_robust.launch.py    Gazebo + robot + RTAB-Map in mapping mode
+│   ├── rtabmap_localization.launch.py   Gazebo + robot + RTAB-Map localizing in a saved map
+│   └── navigation.launch.py             (Nav2 workspace) Nav2 servers and lifecycle manager
+├── config/
+│   ├── rtabmap.rviz
+│   ├── nav2_params.yaml                 (Nav2 workspace) planner, controller, costmaps, behaviours
+│   ├── nav_to_pose_simple.xml           (Nav2 workspace) behaviour tree
+│   └── nav2_view.rviz                   (Nav2 workspace)
+└── model/
+    ├── robot_with_camera.xacro          six-wheeled base with the camera mounted
+    ├── camera.xacro                     D455-sized RGB-D camera
+    ├── robot.gazebo                     diff-drive and sensor plugins
+    └── 3d_slam_world.world              alternative test world
+docs/                                    screenshots and the TF tree (tf_tree.pdf)
 ```
 
-2. **Build the workspace**
+## Setup
+
+Tested on Ubuntu 22.04 with ROS 2 Humble and Gazebo Classic 11.
+
 ```bash
+sudo apt install ros-humble-desktop ros-humble-rtabmap-ros ros-humble-navigation2 \
+                 ros-humble-nav2-bringup ros-humble-turtlebot3-gazebo \
+                 ros-humble-gazebo-ros-pkgs ros-humble-xacro \
+                 ros-humble-teleop-twist-keyboard
+```
+
+```bash
+git clone https://github.com/1sznkaveesh/Mobile-Differential-Drive-Robot_SLAM.git
+cd Mobile-Differential-Drive-Robot_SLAM/nav2_ws_ddmobile   # or stay at the root for the SLAM-only workspace
 colcon build --symlink-install
-```
-
-3. **Source the workspace**
-```bash
 source install/setup.bash
 ```
 
----
+## Running
 
-## Usage
-
-### SLAM Mode (Mapping)
-
-Launch SLAM mode to build a new map:
+**1. Build a map.** This starts Gazebo, the robot and RTAB-Map. Drive slowly with the keyboard
+and revisit places so that RTAB-Map can close loops. The map is saved to `~/.ros/rtabmap.db`.
 
 ```bash
-# Launch Gazebo, RTABMap SLAM, and RTABMap Viz
 ros2 launch mobile_dd_robot rtabmap_slam_robust.launch.py
+ros2 run teleop_twist_keyboard teleop_twist_keyboard        # second terminal
+rviz2 -d src/mobile_dd_robot/config/rtabmap.rviz             # optional, third terminal
 ```
 
-```bash 
-# Launch RViz2 separately
-cd ws_ddmobile
-source install/setup.bash
-rviz2 -d src/mobile_dd_robot/config/rtabmap.rviz
-```
-
-### Localization Mode (Navigation)
-
-Launch localization mode to use a pre-built map:
+**2. Localize in the saved map** (instead of step 1):
 
 ```bash
-# Launch Gazebo, RTABMap Localization, and RTABMap Viz
 ros2 launch mobile_dd_robot rtabmap_localization.launch.py
 ```
 
-```bash
-# Launch RViz2
-cd ws_ddmobile
-source install/setup.bash
-rviz2 -d src/mobile_dd_robot/config/rtabmap.rviz
-```
-
-### Driving the Robot
-
-Use keyboard teleop to drive the robot:
+**3. Navigate** (Nav2 workspace), with step 1 or step 2 running:
 
 ```bash
-# Terminal 3: Keyboard control
-ros2 run teleop_twist_keyboard teleop_twist_keyboard
+ros2 launch mobile_dd_robot navigation.launch.py
+rviz2 -d src/mobile_dd_robot/config/nav2_view.rviz
 ```
 
----
-
-##  Package Structure
-
-```
-ws_ddmobile/
-├── src/
-│   └── mobile_dd_robot/
-│       ├── launch/
-│       │   ├── rtabmap_slam_robust.launch.py      # SLAM mode
-│       │   └── rtabmap_localization.launch.py     # Localization mode
-│       ├── model/
-│       │   ├── robot_with_camera.xacro            # Robot URDF
-│       │   ├── robot.gazebo                       # Gazebo plugins
-│       │   └── camera.xacro                       # Camera model
-│       ├── config/
-│       │   └── rtabmap.rviz                       # RViz configuration
-│       ├── CMakeLists.txt
-│       └── package.xml
-├── build/              (gitignored - build artifacts)
-├── install/            (gitignored - install files)
-├── log/                (gitignored - build logs)
-└── README.md
-```
-
----
+Set a goal with **Nav2 Goal** in RViz.
 
 ## Configuration
 
-### RTABMap Parameters
+### Robot and sensors
 
-The launch files include optimized RTABMap parameters for robust SLAM:
+| | |
+|---|---|
+| Base | Six wheels driven by the Gazebo diff-drive plugin; wheel separation 0.7 m, wheel diameter 0.3 m |
+| Odometry | Wheel odometry on `/odom`, frame `odom → body_link` |
+| Camera | RGB-D, 1280 × 720 at 30 Hz, D455-sized |
+| World | `turtlebot3_dqn_stage4.world` (TurtleBot3 Gazebo package) |
 
-#### Key Parameters
-- **Grid Resolution**: 5cm cells for occupancy grid
-- **Feature Detection**: GFTT (Good Features To Track) with 1200 features
-- **Loop Closure**: Threshold 0.10 for moderate-aggressive detection
-- **Ground Filtering**: Points below -10cm filtered out
-- **Optimization**: 30 iterations with g2o optimizer
+### RTAB-Map
 
-#### Parameter Highlights
-```python
-'Grid/CellSize': '0.05'                    # 5cm resolution
-'Grid/MinGroundHeight': '-0.1'             # Filter underground artifacts
-'Grid/MaxGroundHeight': '0.05'             # Ground detection
-'Vis/MaxFeatures': '1200'                  # Visual features
-'Rtabmap/LoopThr': '0.10'                  # Loop closure threshold
-'Optimizer/Iterations': '30'               # Graph optimization
-'RGBD/OptimizeMaxError': '3.0'             # Max optimization error
-```
----
+- RTAB-Map takes the **wheel odometry** as its odometry input. Camera features are used to register new map nodes against earlier ones and to detect loop closures.
+- `Reg/Force3DoF: true` constrains the pose graph to x, y and yaw, since the robot drives on flat ground.
+- The occupancy grid is built from depth (5 cm cells), which is what Nav2 plans on.
+- SLAM-only workspace: GFTT features (up to 1200 for odometry refinement, 500 for loop detection), a loop-closure threshold of 0.10, and graph optimization with a robust cost.
+- Nav2 workspace: a lighter configuration (800 features, 2 Hz detection rate, default loop-closure settings) to leave CPU time for Nav2.
 
-## Testing
+### Nav2
 
-### Verify Installation
-```bash
-# Check if RTABMap is installed
-ros2 pkg list | grep rtabmap
-```
+| Component | Choice |
+|---|---|
+| Global planner | NavFn (Dijkstra, `use_astar: false`) on the RTAB-Map `/map` |
+| Controller | Regulated Pure Pursuit, 0.4 m/s |
+| Local costmap | 4 × 4 m rolling window, voxel layer fed by the depth point cloud |
+| Footprint and inflation | 1.1 × 0.8 m rectangle; inflation radius 0.85 m |
+| Behaviour tree | Replans at 1 Hz. On failure it clears both costmaps, spins 90° and waits 5 s, retrying up to 6 times |
 
-### Run System Tests
-1. Launch SLAM mode
-2. Drive robot for 2-3 minutes
-3. Check map is being built in RTABMap Viz
-4. Verify occupancy grid in RViz2
-5. Look for loop closures in console
+## Known limitations
 
----
-
-### Building
-```bash
-cd ws_ddmobile
-colcon build --symlink-install
-```
-
-### Testing Changes
-```bash
-# Rebuild single package
-colcon build --symlink-install --packages-select mobile_dd_robot
-
-# Source and test
-source install/setup.bash
-ros2 launch mobile_dd_robot rtabmap_slam_robust.launch.py
-```
-
-### Adding New Features
-1. Modify launch files in `src/mobile_dd_robot/launch/`
-2. Update robot model in `src/mobile_dd_robot/model/`
-3. Rebuild: `colcon build --symlink-install`
-4. Test in simulation
-
----
-
-## ROS 2 Topics
-
-### Published Topics
-- `/odom` - Wheel odometry
-- `/camera/d455/image_raw` - RGB image
-- `/camera/d455/depth/image_raw` - Depth image
-- `/camera/d455/camera_info` - Camera calibration
-- `/camera/d455/points` - Point cloud
-- `/map` - Occupancy grid map
-- `/rtabmap/grid_prob_map` - Probability map
-
-### Subscribed Topics
-- `/cmd_vel` - Velocity commands for robot control
+- Simulation only; not tested on a physical robot.
+- Visual SLAM drifts on featureless walls and with fast turns. Wheel odometry helps but slips are not modelled.
+- The two workspaces duplicate the package. A single package with optional Nav2 launch files would be cleaner.
